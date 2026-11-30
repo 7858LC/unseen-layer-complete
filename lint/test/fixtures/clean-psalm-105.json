@@ -1,0 +1,47 @@
+{
+  "format": "unseen-layer-export",
+  "version": 2,
+  "passage": "Psalm 105",
+  "translation": "KJV",
+  "mode": "narrative",
+  "agents": [
+    {
+      "id": "unnecessary_announcement",
+      "type": 5,
+      "name": "Unnecessary Announcement",
+      "anchor": "Josh 1:2",
+      "result": {
+        "present": true,
+        "strength": "moderate",
+        "headline": "The Psalmist Calls a Forgetful People to Remember",
+        "analysis": "The psalm tells the people to \"Remember his marvellous works that he hath done\" (v.5) and then reminds them that \"He hath remembered his covenant for ever\" (v.8). The people are told to do what God is said to have already done.",
+        "claims": [
+          { "text": "The people are commanded to remember.", "label": "TEXT", "ref": "Psalm 105:5" },
+          { "text": "God is said to have remembered his covenant.", "label": "TEXT", "ref": "Psalm 105:8" },
+          { "text": "The command implies the people were at risk of forgetting.", "label": "IMPLIED", "ref": "Psalm 105:5" }
+        ],
+        "quotes": [
+          { "ref": "Psalm 105:5", "text": "Remember his marvellous works that he hath done" },
+          { "ref": "Psalm 105:8", "text": "He hath remembered his covenant for ever" }
+        ],
+        "connections": [
+          {
+            "ref": "Exodus 2:24",
+            "source_ref": "Psalm 105:8",
+            "shared_element": "God remembering his covenant with Abraham before he acts to deliver",
+            "fragment_source": "He hath remembered his covenant for ever",
+            "fragment_target": "God remembered his covenant with Abraham"
+          }
+        ],
+        "canonical_connections": ["Exodus 2:24"],
+        "counts": [
+          { "term": "remembered", "refs": "Psalm 105:1-45", "reported": 2 }
+        ],
+        "sermon_seed": "God does not ask you to remember anything he has not already remembered first."
+      }
+    }
+  ],
+  "basics": { "cross_references": ["Exodus 2:24", "1 Chronicles 16:8-22"] },
+  "brief": { "supporting_passages": [{ "reference": "Psalm 106:6", "note": "The companion psalm confesses what this one leaves out." }] },
+  "words": { "studies": [] }
+}

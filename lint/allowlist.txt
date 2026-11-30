@@ -1,0 +1,36 @@
+# One term per line. Real words and names only — never add a misspelling here.
+# Theological / homiletical vocabulary not in the en_US dictionary
+Abrahamic
+chosenness
+theodicy
+reframed
+eisegesis
+exegesis
+exegetical
+homiletical
+homiletically
+homiletician
+homiletics
+hermeneutic
+hermeneutical
+hermeneutics
+pericope
+pneumatological
+typological
+typologically
+eschatological
+soteriological
+Christological
+ecclesiological
+Pauline
+Johannine
+Synoptic
+Synoptics
+Septuagint
+Masoretic
+Yahweh
+YHWH
+theophany
+Shekinah
+epistolary
+eisegetical

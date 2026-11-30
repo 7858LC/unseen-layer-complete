@@ -26,4 +26,9 @@ export default defineConfig([
       'no-unused-vars': ['error', { varsIgnorePattern: '^[A-Z_]' }],
     },
   },
+  {
+    // lint/ is a Node CLI, not browser code.
+    files: ['lint/**/*.js'],
+    languageOptions: { globals: globals.node },
+  },
 ])
