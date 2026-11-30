@@ -8,6 +8,37 @@ import {
   BRIDGE_PROMPT, TYPOLOGY_PROMPT, BASICS_PROMPT,
   SERMON_BRIEF_PROMPT, WORD_STUDY_PROMPT
 } from "./prompts.js";
+import { isKJV } from "./verify/bible.js";
+import { buildContext, validateAgentResult } from "./verify/validate.js";
+
+// KJV text (~4.8 MB) is loaded only when the first agent result needs checking,
+// as its own chunk, so it never weighs down the initial page load.
+let kjvPromise = null;
+const loadKJV = () => (kjvPromise ??= import("kjv/json/verses-1769.json").then(m => m.default));
+
+// Check an agent result against the KJV in code: quotes, references, counts, labels.
+// The model's own numbers and quotations are never trusted; findings are attached as _verify.
+async function verifyAgentResult(result, agent, passage, translation) {
+  if (!result?.present) return result;
+  let r = result;
+  if (!r.canonical_connections && Array.isArray(r.connections)) {
+    r = { ...r, canonical_connections: r.connections.map(c => c.ref).filter(Boolean) };
+  }
+  if (!isKJV(translation)) {
+    return { ...r, _verify: { checked: false, findings: [], counts: [],
+      note: `Not machine-checked: verification uses KJV text and this analysis used ${translation}.` } };
+  }
+  try {
+    const V = await loadKJV();
+    const { findings, counts } = validateAgentResult(r, agent, buildContext(V, passage));
+    return { ...r, _verify: { checked: true, findings, counts } };
+  } catch (e) {
+    return { ...r, _verify: { checked: false, findings: [], counts: [], note: `Verification did not run: ${e.message}` } };
+  }
+}
+
+const LABEL_COLORS = { TEXT: "#4AE8A0", IMPLIED: "#4A9EE8", TRADITION: "#E8D44A", IMAGINED: "#B44AE8" };
+const escHtml = s => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 async function callClaude(systemPrompt, userMessage, maxTokens = 2000) {
   const controller = new AbortController();
@@ -154,6 +185,7 @@ function AgentDetail({ agent, result }) {
           </div>
         </div>
       )}
+      <EvidencePanel result={result} color={agent.color} />
       {result.sermon_seed && (
         <div style={{ background:`${agent.color}08`, border:`1px solid ${agent.color}22`, borderRadius:"10px", padding:"14px 16px" }}>
           <div style={{ fontSize:"10px", color:agent.color, fontFamily:"'Courier New',monospace", letterSpacing:"0.1em", marginBottom:"8px" }}>
@@ -165,6 +197,70 @@ function AgentDetail({ agent, result }) {
         </div>
       )}
     </div>
+  );
+}
+
+function EvidencePanel({ result, color }) {
+  const v = result._verify;
+  const mono = { fontFamily:"'Courier New',monospace" };
+  const head = { fontSize:"10px", color, ...mono, letterSpacing:"0.1em", marginBottom:"8px" };
+  const box = { background:"rgba(255,255,255,0.02)", border:"1px solid rgba(255,255,255,0.08)", borderRadius:"8px", padding:"12px 14px", marginBottom:"14px" };
+  const errors = v?.findings?.filter(f => f.level === "ERROR") || [];
+  const warns = v?.findings?.filter(f => f.level === "WARN") || [];
+  return (
+    <>
+      {result.claims?.length > 0 && (
+        <div style={box}>
+          <div style={head}>CLAIMS · LABELED</div>
+          {result.claims.map((c, i) => (
+            <div key={i} style={{ display:"flex", gap:"8px", alignItems:"baseline", marginBottom:"6px" }}>
+              <span style={{ fontSize:"9px", ...mono, padding:"1px 6px", borderRadius:"4px", flexShrink:0,
+                color: LABEL_COLORS[c.label] || "#E84A4A", border:`1px solid ${(LABEL_COLORS[c.label] || "#E84A4A")}55` }}>{c.label}</span>
+              <span style={{ fontSize:"12px", color:"rgba(240,237,232,0.75)", lineHeight:1.5 }}>
+                {c.text}{c.ref && <span style={{ color:"rgba(255,255,255,0.35)", ...mono, fontSize:"11px" }}> · {c.ref}</span>}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+      {result.connections?.length > 0 && (
+        <div style={box}>
+          <div style={head}>WHY EACH CONNECTION FITS</div>
+          {result.connections.map((c, i) => (
+            <div key={i} style={{ marginBottom:"8px" }}>
+              <div style={{ fontSize:"11px", color, ...mono }}>{c.ref}</div>
+              <div style={{ fontSize:"12px", color:"rgba(240,237,232,0.7)", lineHeight:1.5 }}>{c.shared_element}</div>
+              <div style={{ fontSize:"11px", color:"rgba(255,255,255,0.4)", fontStyle:"italic" }}>"{c.fragment_source}" ({c.source_ref}) · "{c.fragment_target}" ({c.ref})</div>
+            </div>
+          ))}
+        </div>
+      )}
+      {v?.counts?.length > 0 && (
+        <div style={box}>
+          <div style={head}>COUNTS · COMPUTED FROM THE TEXT</div>
+          {v.counts.map((c, i) => (
+            <div key={i} style={{ fontSize:"12px", color:"rgba(240,237,232,0.75)", marginBottom:"4px" }}>
+              "{c.term}" in {c.refs}: <strong>{c.total}</strong>
+              <span style={{ color:"rgba(255,255,255,0.35)", ...mono, fontSize:"11px" }}> {c.hits.map(h => `${h.key}${h.n > 1 ? "×" + h.n : ""}`).join(", ")}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      {v && (
+        <div style={{ ...box, borderColor: errors.length ? "rgba(232,74,74,0.35)" : warns.length ? "rgba(232,211,74,0.3)" : "rgba(74,232,160,0.3)" }}>
+          <div style={{ ...head, color: errors.length ? "#E84A4A" : warns.length ? "#E8D44A" : "#4AE8A0", marginBottom: (v.note || v.findings.length) ? "8px" : 0 }}>
+            {v.checked ? `VERIFIED AGAINST KJV · ${errors.length} ERROR${errors.length === 1 ? "" : "S"} · ${warns.length} WARNING${warns.length === 1 ? "" : "S"}` : "NOT VERIFIED"}
+          </div>
+          {v.note && <div style={{ fontSize:"12px", color:"rgba(255,255,255,0.45)" }}>{v.note}</div>}
+          {[...errors, ...warns].map((f, i) => (
+            <div key={i} style={{ fontSize:"12px", color: f.level === "ERROR" ? "rgba(232,74,74,0.9)" : "rgba(232,211,74,0.8)", lineHeight:1.5, marginBottom:"5px" }}>
+              <span style={{ ...mono, fontSize:"10px" }}>{f.code} </span>{f.message}
+              {f.evidence && <div style={{ color:"rgba(255,255,255,0.35)", fontStyle:"italic", fontSize:"11px" }}>"{f.evidence}"</div>}
+            </div>
+          ))}
+        </div>
+      )}
+    </>
   );
 }
 
@@ -531,8 +627,9 @@ export default function SermonPrepTool() {
       let prompt = isPauline ? SYSTEM_PROMPT_PAULINE : SYSTEM_PROMPT_NARRATIVE;
       if (agent.id === "homiletical_bridge") prompt = BRIDGE_PROMPT;
       if (agent.id === "canonical_typology") prompt = TYPOLOGY_PROMPT;
-      const agentMsg = `${userMsg}\n\nAgent: "${agent.name}"\nDiagnostic: ${agent.diagnostic}\nAnchor example: ${agent.anchor}\n\nApply this specific lens now.`;
-      callClaude(prompt, agentMsg)
+      const agentMsg = `${userMsg}\n\nAgent: "${agent.name}"\nDiagnostic: ${agent.diagnostic}\nAnchor example (shows this lens in a DIFFERENT passage; do not cite it as a connection unless it meets the cross-reference rule on its own): ${agent.anchor}\n\nApply this specific lens now.`;
+      callClaude(prompt, agentMsg, 3000)
+        .then(r => verifyAgentResult(r, agent, passage, churchCtx.translation))
         .then(r => {
           setAgentResults(prev => ({ ...prev, [agent.id]: r }));
           setAgentLoading(prev => ({ ...prev, [agent.id]: false }));
@@ -607,7 +704,16 @@ export default function SermonPrepTool() {
       const connections = r.canonical_connections?.length
         ? `<p><strong>Canonical connections:</strong> ${r.canonical_connections.join(" · ")}</p>` : "";
       const seed = r.sermon_seed ? `<blockquote>${r.sermon_seed}</blockquote>` : "";
-      return `<div class="agent"><h3 style="color:${agent.color}">${agent.name}</h3><p class="headline">${r.headline || ""}</p><p>${r.analysis || ""}</p>${connections}${seed}</div>`;
+      const claims = r.claims?.length
+        ? `<p><strong>Claims:</strong></p><ul>${r.claims.map(c => `<li><span class="label">${escHtml(c.label)}</span> ${escHtml(c.text)}${c.ref ? ` (${escHtml(c.ref)})` : ""}</li>`).join("")}</ul>` : "";
+      const why = r.connections?.length
+        ? `<p><strong>Why each connection fits:</strong></p><ul>${r.connections.map(c => `<li><strong>${escHtml(c.ref)}</strong>: ${escHtml(c.shared_element)} <em>"${escHtml(c.fragment_source)}" (${escHtml(c.source_ref)}) · "${escHtml(c.fragment_target)}"</em></li>`).join("")}</ul>` : "";
+      const v = r._verify;
+      const counts = v?.counts?.length
+        ? `<p><strong>Counts (computed from the text):</strong></p><ul>${v.counts.map(c => `<li>"${escHtml(c.term)}" in ${escHtml(c.refs)}: ${c.total} (${c.hits.map(h => `${escHtml(h.key)}${h.n > 1 ? "×" + h.n : ""}`).join(", ")})</li>`).join("")}</ul>` : "";
+      const verification = v
+        ? `<div class="verify"><strong>${v.checked ? `Verified against KJV: ${v.findings.filter(f => f.level === "ERROR").length} error(s), ${v.findings.filter(f => f.level === "WARN").length} warning(s)` : "Not verified"}</strong>${v.note ? `<br>${escHtml(v.note)}` : ""}${v.findings.length ? `<ul>${v.findings.map(f => `<li>${f.level} ${f.code}: ${escHtml(f.message)}${f.evidence ? ` <em>"${escHtml(f.evidence)}"</em>` : ""}</li>`).join("")}</ul>` : ""}</div>` : "";
+      return `<div class="agent"><h3 style="color:${agent.color}">${agent.name}</h3><p class="headline">${r.headline || ""}</p><p>${r.analysis || ""}</p>${claims}${connections}${why}${counts}${verification}${seed}</div>`;
     }).join("");
 
     const briefSection = briefResult ? `
@@ -637,6 +743,8 @@ export default function SermonPrepTool() {
       .agent{margin-bottom:36px;padding-bottom:28px;border-bottom:1px solid #ddd}
       h3{font-size:15px;margin-bottom:6px}.headline{font-style:italic;color:#444;margin-bottom:10px}
       blockquote{border-left:3px solid #ccc;margin:14px 0 0;padding-left:14px;color:#444;font-style:italic}
+      .label{font-family:'Courier New',monospace;font-size:10px;border:1px solid #999;border-radius:3px;padding:0 4px}
+      .verify{font-size:12px;color:#555;background:#f6f6f2;padding:8px 12px;margin-top:10px}
       @media print{body{margin:20px}}</style></head><body>
       <header><h1>The Unseen Layer — ${analysisPassage}</h1>
       <div class="meta">${modeName} Mode · ${tradition} · ${context} · Pastor ${churchCtx.pastorName} · ${churchCtx.churchName}</div></header>
@@ -649,6 +757,30 @@ export default function SermonPrepTool() {
     win.document.close();
     win.focus();
     win.print();
+  }
+
+  // Structured export: the input format for `npm run lint:export` (see lint/README.md).
+  function exportJson() {
+    const data = {
+      format: "unseen-layer-export",
+      version: 2,
+      exportedAt: new Date().toISOString(),
+      passage: analysisPassage,
+      translation: churchCtx.translation,
+      mode: analysisMode,
+      agents: activeTaxonomy.filter(a => agentResults[a.id]).map(a => ({
+        id: a.id, type: a.type, name: a.name, anchor: a.anchor, result: agentResults[a.id],
+      })),
+      basics: basicsResult,
+      brief: briefResult,
+      words: wordStudiesResult,
+    };
+    const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `unseen-layer-${(analysisPassage || "export").replace(/[^A-Za-z0-9]+/g, "-")}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
   }
 
   // ── LANDING ──────────────────────────────────────────────────────────────────
@@ -829,6 +961,7 @@ export default function SermonPrepTool() {
         <div style={{ display:"flex", gap:"7px" }}>
           <span onClick={() => setShowCtxModal(true)} style={{ padding:"6px 13px", background:"rgba(255,255,255,0.04)", border:"1px solid rgba(255,255,255,0.1)", borderRadius:"7px", fontSize:"11px", color:"rgba(255,255,255,0.45)", cursor:"pointer" }}>⚙ Context</span>
           <span onClick={exportReport} style={{ padding:"6px 13px", background:"rgba(255,255,255,0.04)", border:"1px solid rgba(255,255,255,0.1)", borderRadius:"7px", fontSize:"11px", color:"rgba(255,255,255,0.45)", cursor:"pointer" }}>Export PDF</span>
+          <span onClick={exportJson} title="Structured export for the lint checker" style={{ padding:"6px 13px", background:"rgba(255,255,255,0.04)", border:"1px solid rgba(255,255,255,0.1)", borderRadius:"7px", fontSize:"11px", color:"rgba(255,255,255,0.45)", cursor:"pointer" }}>Export JSON</span>
           <span onClick={saveToLibrary} style={{ padding:"6px 13px", background: saved ? "rgba(74,232,160,0.1)" : "rgba(124,106,247,0.1)", border: saved ? "1px solid rgba(74,232,160,0.28)" : "1px solid rgba(124,106,247,0.28)", borderRadius:"7px", fontSize:"11px", color: saved ? "#4AE8A0" : "#A89AF7", cursor:"pointer", transition:"all 0.2s" }}>{saved ? "Saved ✓" : "Save"}</span>
         </div>
       </div>

@@ -5,6 +5,8 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
   return {
     plugins: [react()],
+    // KJV verses (src/verify) are a 4.8 MB JSON chunk: emit as JSON.parse(...) rather than an object literal.
+    json: { stringify: true },
     server: {
       proxy: {
         '/api/anthropic': {
